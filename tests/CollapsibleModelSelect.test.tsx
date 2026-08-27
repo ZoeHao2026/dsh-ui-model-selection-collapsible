@@ -250,6 +250,21 @@ describe('CollapsibleModelSelect', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Model operation failed: offline')
   })
 
+  it('keeps the stale catalog visible during a background refresh instead of flashing the loading row', async () => {
+    const user = userEvent.setup()
+    const { store } = renderSeat()
+    await enterModelPane(user)
+    expect(screen.queryByText('Loading models')).not.toBeInTheDocument()
+
+    act(() => store.set(stateOf({ status: 'loading' })))
+    expect(screen.queryByText('Loading models')).not.toBeInTheDocument()
+    expect(screen.getByRole('menu')).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('menuitemradio', { name: 'Alpha' })).toBeVisible()
+
+    act(() => store.set(stateOf()))
+    expect(screen.getByRole('menuitemradio', { name: 'Alpha' })).toBeVisible()
+  })
+
   it('submits the official model payload and closes after acceptance', async () => {
     const user = userEvent.setup()
     const { select } = renderSeat()

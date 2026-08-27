@@ -334,7 +334,7 @@ export function CollapsibleModelSelect({
 
           {pane === 'model' ? (
             <>
-              {state.status === 'loading' ? (
+              {state.status === 'loading' && state.groups.length === 0 ? (
                 <div className={styles.status} role="status">
                   {t('status.loading')}
                 </div>
