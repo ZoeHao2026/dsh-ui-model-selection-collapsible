@@ -27,7 +27,7 @@ Adds independently collapsible provider groups to the DeepSeek Harness model sel
 - 提供 `menuitem`、`menuitemradio`、`aria-expanded`、`aria-controls`、`aria-checked` 和可见项键盘导航。
 - 模型触发器支持上下方向键直接打开菜单，并聚焦首项或末项。
 - 直接复用官方 `modelDirectories` 服务、`model` 本地化命名空间和选择数据结构。
-- 自定义席位使用优先级 `-1`；官方优先级 `0` 的模型选择器保持安装并作为运行时后备。
+- 自定义席位使用优先级 `-1`；模型目录接口缺失或席位同步渲染失败时，DSH 会退让到官方优先级 `0` 的选择器。选择请求失败会在菜单中显示错误。
 - 不新增命令、Host 配置 schema 或 RPC，也绝不重复注册官方 `model` 本地化命名空间。
 
 ## 设置
@@ -42,24 +42,34 @@ Adds independently collapsible provider groups to the DeepSeek Harness model sel
 
 ## 兼容性
 
-当前经过完整验证的基线是 DSH `0.1.1-rc.2`、Web 平台和 Node.js 22 或更高版本。DSH 仍处于开发预览阶段；升级 DSH 后，请先重新运行类型、bundle 和浏览器生命周期测试。
+`0.2.2` 声明兼容 DSH Web `>=0.1.7-rc.1 <0.1.8-0`，要求 Node.js 22 或更高版本。开发依赖固定在 `0.1.7-rc.2`，已对照 rc.1/rc.2 的模型目录和席位接口。版本范围包含后续 `0.1.7` 预发布版及稳定版，但新版本仍需实际验证；`0.1.8` 及更高版本不会被自动视为兼容。GitHub Actions 在提交时检查类型、测试、构建及安装包，并每天扫描 npm 上的全部 DSH 发布版本（含预发布版）；发现高于已验证基线的版本会提示复核。
+
+Version `0.2.2` declares DSH Web compatibility for `>=0.1.7-rc.1 <0.1.8-0` and requires Node.js 22 or newer. Development dependencies are pinned to `0.1.7-rc.2`; the model directory and slot APIs were compared across rc.1 and rc.2. Later `0.1.7` releases still need validation. `0.1.8` and newer are outside the declared range. GitHub Actions checks the committed build and watches all published DSH versions, including prereleases, for releases newer than the verified baseline.
 
 ## 从 GitHub 安装
 
-在 PowerShell 中运行：
+先确认安装命令使用的 DSH 版本与正在运行的 Web 服务一致。若 `dsh` 已加入 PATH，在 PowerShell 中运行：
 
 ```powershell
-$dshBin = Join-Path $env:USERPROFILE '.dsh\profiles\node_modules\@deepseek-ai\dsh\lib\bin.js'
-node $dshBin plugin --profile web add 'https://github.com/ZoeHao2026/dsh-ui-model-selection-collapsible.git'
+dsh --version
+dsh plugin --profile web add 'https://github.com/ZoeHao2026/dsh-ui-model-selection-collapsible.git#v0.2.2'
+dsh plugin --profile web ls --depth 0
 ```
 
-安装完成后重启 DSH，并在浏览器中执行一次硬刷新。插件包名保持为 `@local/dsh-ui-model-selection-collapsible`，以兼容已有的 DSH 配置。
+若使用 DSH Launcher、且 PATH 中没有同版本的 `dsh`，可指定正在运行的确切 DSH 版本执行相同操作。例如当前 rc.2：
+
+```powershell
+$dshVersion = '0.1.7-rc.2'
+pnpm dlx "@deepseek-ai/dsh@$dshVersion" plugin --profile web add 'https://github.com/ZoeHao2026/dsh-ui-model-selection-collapsible.git#v0.2.2'
+pnpm dlx "@deepseek-ai/dsh@$dshVersion" plugin --profile web ls --depth 0
+```
+
+升级时将 Git URL 的 tag 改为新发布版本，重新运行 `add`。安装后重启 DSH Web 并在浏览器中硬刷新；确认插件页无“异常”，模型菜单能展开、收起并完成选择。插件包名保持为 `@local/dsh-ui-model-selection-collapsible`，以兼容已有配置。不要使用旧版 `~/.dsh/profiles/node_modules` 中的 CLI 来管理新版 Launcher 服务。
 
 ## 卸载
 
 ```powershell
-$dshBin = Join-Path $env:USERPROFILE '.dsh\profiles\node_modules\@deepseek-ai\dsh\lib\bin.js'
-node $dshBin plugin --profile web remove '@local/dsh-ui-model-selection-collapsible'
+dsh plugin --profile web remove '@local/dsh-ui-model-selection-collapsible'
 ```
 
 卸载后重启 DSH。官方模型选择器会继续提供默认席位。
@@ -72,16 +82,15 @@ Set-Location dsh-ui-model-selection-collapsible
 pnpm install --frozen-lockfile
 pnpm run verify
 
-$dshBin = Join-Path $env:USERPROFILE '.dsh\profiles\node_modules\@deepseek-ai\dsh\lib\bin.js'
 $sourceRoot = (Get-Location).Path
-node $dshBin plugin --profile web add "link:$sourceRoot"
+dsh plugin --profile web add "link:$sourceRoot"
 ```
 
 `pnpm run verify` 会依次执行 TypeScript 类型检查、Vitest/jsdom 测试、bundle 构建和真实 lazy-CJS/apply 冒烟测试。仓库提交 `lib/` 构建产物，CI 会在重新构建后验证产物没有差异。
 
 ## 设计边界
 
-插件只替换 `conversation.input.model` 的可视席位，并通过官方 `settings.section` 扩展点添加自己的设置页。它不会修改 DSH 官方插件或模型选择 RPC，也不会注册 `model` locale。`modelDirectories` 服务延迟出现、卸载或不兼容时，自定义席位不会挂载，由官方席位接管；设置外壳不存在时，仅隐藏设置页，不影响模型席位。
+插件只替换 `conversation.input.model` 的可视席位，并通过官方 `settings.section` 扩展点添加自己的设置页。它不会修改 DSH 官方插件或模型选择 RPC，也不会注册 `model` locale。`modelDirectories` 服务延迟出现或卸载时，自定义席位不会挂载；目录接口不符合预期或席位同步渲染失败时，DSH 的席位错误边界会退让到官方席位。异步模型选择失败时保留菜单并显示错误，不会触发官方席位退让。设置外壳不存在时，仅隐藏设置页，不影响模型席位。
 
 ## 项目状态
 

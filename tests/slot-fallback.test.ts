@@ -9,12 +9,12 @@ describe('slot fallback lifecycle', () => {
     const official = () => null
     const custom = () => null
     const disposeDeclaration = core.register(
-      {
+      ({
         name: 'root',
         children: {
           'conversation.input.model': { kind: 'single', scope: 'session' },
         },
-      },
+      } as never),
       root,
     )
     const disposeOfficial = core.register(
@@ -38,6 +38,14 @@ describe('slot fallback lifecycle', () => {
       0,
     ])
     expect(core.entriesOfSlot('conversation.input.model')[0]?.component).toBe(custom)
+
+    const crashedEntry = core.entriesOfSlot('conversation.input.model')[0]
+    expect(crashedEntry).toBeDefined()
+    core.reportEntryError('conversation.input.model', crashedEntry!, new Error('invalid directory'), {
+      abdicate: true,
+    })
+    expect(core.entriesOfSlot('conversation.input.model')[0]?.component).toBe(official)
+    expect(core.entries('conversation.input.model')).toHaveLength(2)
 
     disposeCustom()
     expect(core.entriesOfSlot('conversation.input.model')[0]?.component).toBe(official)

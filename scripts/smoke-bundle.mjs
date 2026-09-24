@@ -47,10 +47,10 @@ assert.equal(dom.window.document.querySelectorAll('style[data-plugin]').length, 
 const required = []
 const icon = () => null
 const primitives = {
-  IconCheckOutline16: icon,
-  IconChevronDownOutline14: icon,
-  IconChevronRightOutline14: icon,
-  IconWarningOutline16: icon,
+  IconCheckOutlineRegular: icon,
+  IconChevronDownOutlineRegular: icon,
+  IconChevronRightOutlineRegular: icon,
+  IconWarningOutlineRegular: icon,
   Toast: () => null,
 }
 const modules = {
@@ -141,7 +141,7 @@ const ctx = {
 }
 
 exports.apply(ctx)
-assert.deepEqual(dynamicDependencies, ['modelDirectories'])
+assert.deepEqual(dynamicDependencies, ['modelDirectories', 'remote', 'remote.session'])
 assert.deepEqual(registeredLocales, ['settings.modelSelectionCollapsible'])
 assert.equal(registrations.length, 2)
 const settingsRegistration = registrations[0]

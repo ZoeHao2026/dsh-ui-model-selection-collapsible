@@ -4,7 +4,7 @@ import type {
   PropsLocale,
   PropsRuntime,
 } from '@deepseek-ai/dsh-client-ui-slots'
-import { IconCheckOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useId, useSyncExternalStore } from 'react'
 
 import { SETTINGS_LOCALE_NS } from './locales.js'
@@ -79,7 +79,7 @@ function ChoiceGroup<K extends keyof ModelSelectorPreferences>({
                 </span>
               </span>
               <span className={styles.settingsChoiceCheck} aria-hidden="true">
-                {selected ? <IconCheckOutline16 /> : null}
+                {selected ? <IconCheckOutlineRegular /> : null}
               </span>
             </label>
           )

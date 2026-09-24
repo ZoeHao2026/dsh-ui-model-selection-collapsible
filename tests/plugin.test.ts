@@ -77,7 +77,7 @@ describe('DSH client registration', () => {
       'model',
       expect.anything(),
     )
-    expect(harness.dynamicDependencies()).toEqual(['modelDirectories'])
+    expect(harness.dynamicDependencies()).toEqual(['modelDirectories', 'remote', 'remote.session'])
     expect(harness.context.slots.inject).toHaveBeenCalledTimes(2)
     expect(harness.context.slots.inject).toHaveBeenCalledWith(
       'settings.section',
@@ -107,11 +107,11 @@ describe('DSH client registration', () => {
     expect(settingsInjected?.preferences).toBeDefined()
 
     const load = vi.fn(async () => ({ current: null, groups: [], failures: [] }))
-    const select = vi.fn(async () => undefined)
+    const select = vi.fn(async (): Promise<unknown> => ({ ok: true, value: undefined }))
     const directory = {
       store: {
         subscribe: () => () => undefined,
-        getSnapshot: () => ({}),
+        getSnapshot: () => ({ current: null, groups: [], failures: [], status: 'idle', error: null }),
         set: () => undefined,
         update: () => undefined,
       },
@@ -152,7 +152,7 @@ describe('DSH client registration', () => {
       available: boolean
       preferences: unknown
       load: () => void
-      select: (selection: { provider: string; model: string }) => Promise<boolean>
+      select: (selection: { provider: string; model: string }) => Promise<unknown>
     })('session-1')
     expect(adapter.preferences).toBe(settingsInjected?.preferences)
     expect(directoryFor).toHaveBeenCalledWith('session-1')
@@ -165,10 +165,19 @@ describe('DSH client registration', () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(load).toHaveBeenCalledTimes(2)
-    await expect(adapter.select({ provider: 'provider-a', model: 'alpha' })).resolves.toBe(true)
+    await expect(adapter.select({ provider: 'provider-a', model: 'alpha' })).resolves.toEqual({
+      ok: true,
+      value: undefined,
+    })
     expect(select).toHaveBeenCalledWith({ provider: 'provider-a', model: 'alpha' })
-    select.mockRejectedValueOnce(new Error('selection rejected'))
-    await expect(adapter.select({ provider: 'provider-a', model: 'beta' })).resolves.toBe(false)
+    select.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'session/writer-held', message: 'selection rejected' },
+    })
+    await expect(adapter.select({ provider: 'provider-a', model: 'beta' })).resolves.toEqual({
+      ok: false,
+      error: { code: 'session/writer-held', message: 'selection rejected' },
+    })
     expect(harness.context.locale.register).toHaveBeenCalledTimes(1)
     harness.dispose()
     expect(harness.localeDisposer).toHaveBeenCalledOnce()
@@ -182,7 +191,10 @@ describe('DSH client registration', () => {
     harness.dynamicMount()?.({
       modelDirectories: {
         directoryFor: () => ({
-          store: { subscribe: () => () => undefined, getSnapshot: () => ({}) },
+          store: {
+            subscribe: () => () => undefined,
+            getSnapshot: () => ({ current: null, groups: [], failures: [], status: 'idle', error: null }),
+          },
           load,
           select,
         }),
@@ -200,10 +212,10 @@ describe('DSH client registration', () => {
     const adapter = (modelOptions?.inject as (sessionId: string) => {
       available: boolean
       load: () => void
-      select: (selection: { provider: string; model: string }) => Promise<boolean>
+      select: (selection: { provider: string; model: string }) => Promise<unknown>
     })('child')
     adapter.load()
-    await expect(adapter.select({ provider: 'provider-a', model: 'alpha' })).resolves.toBe(false)
+    await expect(adapter.select({ provider: 'provider-a', model: 'alpha' })).resolves.toBeUndefined()
     expect(adapter.available).toBe(false)
     expect(load).not.toHaveBeenCalled()
     expect(select).not.toHaveBeenCalled()
@@ -253,4 +265,45 @@ describe('DSH client registration', () => {
     expect(harness.context.locale.register).toHaveBeenCalledTimes(1)
     harness.dispose()
   })
+
+  it.each(['store', 'getSnapshot', 'subscribe', 'load', 'select', 'snapshot'])(
+    'rejects a directory with an invalid %s contract so the slot boundary can fall back',
+    (missing) => {
+      const harness = applyHarness()
+      const validSnapshot = { current: null, groups: [], failures: [], status: 'idle', error: null }
+      const store: Record<string, unknown> = {
+        subscribe: () => () => undefined,
+        getSnapshot: () => (missing === 'snapshot' ? {} : validSnapshot),
+      }
+      const directory: Record<string, unknown> = {
+        store,
+        load: async () => validSnapshot,
+        select: async () => ({ ok: true, value: undefined }),
+      }
+      if (missing === 'store' || missing === 'load' || missing === 'select') {
+        delete directory[missing]
+      } else if (missing !== 'snapshot') {
+        delete store[missing]
+      }
+
+      let modelOptions: Record<string, unknown> | undefined
+      harness.dynamicMount()?.({
+        modelDirectories: { directoryFor: () => directory },
+        sessions: { subagentAddress: () => undefined },
+        slots: {
+          inject: (_name: string, mount: () => () => void) => mount(),
+          register: (options: Record<string, unknown>) => {
+            modelOptions = options
+            return () => undefined
+          },
+        },
+      })
+
+      expect(modelOptions).toBeDefined()
+      expect(() => (modelOptions?.inject as (sessionId: string) => unknown)('session-1')).toThrow(
+        'Incompatible DSH model directory',
+      )
+      harness.dispose()
+    },
+  )
 })

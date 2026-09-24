@@ -177,6 +177,19 @@ describe('CollapsibleModelSelect', () => {
     expect(screen.queryByRole('menuitemradio')).not.toBeInTheDocument()
   })
 
+  it('shows a saved model and effort even after the catalog stops listing the model', () => {
+    const saved = {
+      ...stateOf(),
+      current: { provider: 'provider-a', model: 'retired-model' },
+      retainedEffort: 'High',
+    }
+    renderSeat(saved)
+    expect(screen.getByRole('button', { name: /provider-a\/retired-model/ })).toHaveTextContent(
+      'provider-a/retired-model',
+    )
+    expect(screen.getByRole('button', { name: /provider-a\/retired-model/ })).toHaveTextContent('High')
+  })
+
   it('applies the default expansion when a slow directory load arrives', async () => {
     const user = userEvent.setup()
     const { store } = renderSeat(stateOf({ current: null, groups: [], status: 'loading' }))
@@ -322,6 +335,65 @@ describe('CollapsibleModelSelect', () => {
       'Model operation failed: denied',
     )
     expect(screen.getByRole('menu')).toBeVisible()
+  })
+
+  it('keeps the menu open and displays a RemoteResult failure', async () => {
+    const user = userEvent.setup()
+    const select = vi.fn(async () => ({
+      ok: false as const,
+      // The UI only reads these two fields from DSH's richer RemoteError.
+      error: { code: 'session/writer-held', message: 'selection rejected' } as never,
+    }))
+    renderSeat(stateOf(), { select })
+    await enterModelPane(user)
+    await user.click(screen.getByRole('menuitemradio', { name: 'Beta' }))
+    expect(await screen.findByTestId('toast')).toHaveTextContent(
+      'Model operation failed: session/writer-held: selection rejected',
+    )
+    expect(screen.getByRole('menu')).toBeVisible()
+  })
+
+  it('reports a rejected selection without closing the menu', async () => {
+    const user = userEvent.setup()
+    const select = vi.fn(async (): Promise<never> => {
+      throw new Error('connection lost')
+    })
+    renderSeat(stateOf(), { select })
+    await enterModelPane(user)
+    await user.click(screen.getByRole('menuitemradio', { name: 'Beta' }))
+    expect(await screen.findByTestId('toast')).toHaveTextContent(
+      'Model operation failed: connection lost',
+    )
+    expect(screen.getByRole('menu')).toBeVisible()
+  })
+
+  it('reports an unexpected selection result instead of crashing', async () => {
+    const user = userEvent.setup()
+    const select = vi.fn(async () => null as never)
+    renderSeat(stateOf(), { select })
+    await enterModelPane(user)
+    await user.click(screen.getByRole('menuitemradio', { name: 'Beta' }))
+    expect(await screen.findByTestId('toast')).toHaveTextContent(
+      'Model operation failed: Model selection did not complete',
+    )
+    expect(screen.getByRole('menu')).toBeVisible()
+  })
+
+  it('treats a pending rc.2 selection as busy even when status is ready', async () => {
+    const user = userEvent.setup()
+    const pending = { ...stateOf(), pending: { provider: 'provider-a', model: 'beta' } }
+    renderSeat(pending)
+    await enterModelPane(user)
+    expect(screen.getByRole('menuitemradio', { name: 'Beta' })).toBeDisabled()
+  })
+
+  it('closes the menu after a successful RemoteResult', async () => {
+    const user = userEvent.setup()
+    const select = vi.fn(async () => ({ ok: true as const, value: undefined }))
+    renderSeat(stateOf(), { select })
+    await enterModelPane(user)
+    await user.click(screen.getByRole('menuitemradio', { name: 'Beta' }))
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
   })
 
   it('wires aria-controls to a labelled group and disables choices while selecting', async () => {

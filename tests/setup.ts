@@ -10,10 +10,10 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => {
     createElement('svg', { ...props, 'aria-hidden': true, 'data-icon': name })
 
   return {
-    IconCheckOutline16: makeIcon('check'),
-    IconChevronDownOutline14: makeIcon('chevron-down'),
-    IconChevronRightOutline14: makeIcon('chevron-right'),
-    IconWarningOutline16: makeIcon('warning'),
+    IconCheckOutlineRegular: makeIcon('check'),
+    IconChevronDownOutlineRegular: makeIcon('chevron-down'),
+    IconChevronRightOutlineRegular: makeIcon('chevron-right'),
+    IconWarningOutlineRegular: makeIcon('warning'),
     Toast: ({ text }: { text: string }) =>
       createElement('div', { role: 'status', 'data-testid': 'toast' }, text),
   }

@@ -18,7 +18,6 @@ function renderSettings(): ReturnType<typeof render> & { store: BrowserPreferenc
       close={vi.fn()}
       preferences={store}
       t={t}
-      useSessions={vi.fn() as SettingsSectionProps['useSessions']}
       useWorkspaces={vi.fn() as SettingsSectionProps['useWorkspaces']}
     />,
   )

@@ -1,0 +1,53 @@
+name: Verify plugin
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.5.2
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Permit the reviewed rc.2 lockfile while its packages are new
+        shell: bash
+        run: |
+          # A changed lockfile keeps pnpm's normal minimum release age policy.
+          if [ "$(sha256sum pnpm-lock.yaml | cut -d ' ' -f 1)" = '2d525f7ed12ea8a9532c0ce4176f0ad90b34e9af60999df34e740b61c4e3ecb1' ]; then
+            echo 'PNPM_CONFIG_MINIMUM_RELEASE_AGE=0' >> "$GITHUB_ENV"
+          fi
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/check-dsh-version.mjs --self-test
+      - run: pnpm run verify
+      - name: Confirm committed build is current
+        run: |
+          git diff --exit-code -- lib
+          test -z "$(git ls-files --others --exclude-standard lib)"
+      - name: Confirm GitHub install tarball has runtime files
+        shell: bash
+        run: |
+          pnpm pack --out "$RUNNER_TEMP/dsh-plugin.tgz"
+          tar -tzf "$RUNNER_TEMP/dsh-plugin.tgz" > "$RUNNER_TEMP/package-contents.txt"
+          for required in \
+            package/package.json \
+            package/lib/index.js \
+            package/lib/client.js \
+            package/dsh.bundle.patch \
+            package/README.md \
+            package/LICENSE; do
+            if ! grep -Fxq "$required" "$RUNNER_TEMP/package-contents.txt"; then
+              echo "::error::Missing $required from package tarball"
+              exit 1
+            fi
+          done

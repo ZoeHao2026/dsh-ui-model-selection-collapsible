@@ -1,4 +1,4 @@
-import type { SnapshotStore } from '@deepseek-ai/dsh-client-runtime/client'
+import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 
 import {
@@ -109,7 +109,8 @@ export function stateOf(
     groups,
     failures: [],
     status: 'ready',
+    pending: null,
     error: null,
     ...patch,
-  }
+  } as ModelDirectoryState
 }

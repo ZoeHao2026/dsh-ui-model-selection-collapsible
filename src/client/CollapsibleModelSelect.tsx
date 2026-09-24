@@ -1,15 +1,15 @@
-import type { ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
-import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-runtime/client'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {
   ModelDirectoryState,
   ModelSelectInjected,
 } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import {
-  IconCheckOutline16,
-  IconChevronDownOutline14,
-  IconChevronRightOutline14,
-  IconWarningOutline16,
+  IconCheckOutlineRegular,
+  IconChevronDownOutlineRegular,
+  IconChevronRightOutlineRegular,
+  IconWarningOutlineRegular,
   Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import clsx from 'clsx'
@@ -30,8 +30,11 @@ import type { PreferencesStore } from './preferences.js'
 import { styles } from './styles.js'
 
 type Pane = 'root' | 'model' | 'effort'
-export type CollapsibleModelSelectProps = Omit<ModelSelectInjected, 'directory'> &
+type SelectResult = Awaited<ReturnType<ModelSelectInjected['select']>> | boolean
+
+export type CollapsibleModelSelectProps = Omit<ModelSelectInjected, 'directory' | 'select'> &
   { directory: ObservableSnapshot<ModelDirectoryState> } &
+  { select: (selection: ModelSelection) => Promise<SelectResult> } &
   { locked: boolean; preferences: PreferencesStore } &
   PropsLocale<'model'>
 
@@ -61,7 +64,7 @@ export function CollapsibleModelSelect({
   const state = useSyncExternalStore(
     (notify) => directory.subscribe(notify),
     () => directory.getSnapshot(),
-  )
+  ) as ModelDirectoryState & { pending?: ModelSelection | null; retainedEffort?: string }
   const preferenceSnapshot = useSyncExternalStore(
     preferences.subscribe,
     preferences.getSnapshot,
@@ -86,7 +89,7 @@ export function CollapsibleModelSelect({
   const effectiveEffort = state.current?.reasoningEffort ?? reasoning?.defaultEffort
   const effortLabel =
     reasoning === undefined
-      ? undefined
+      ? state.retainedEffort
       : effectiveEffort === undefined
         ? t('effort.providerDefault')
         : (reasoning.efforts.find((level) => level.id === effectiveEffort)?.name ?? effectiveEffort)
@@ -113,7 +116,7 @@ export function CollapsibleModelSelect({
           ],
     [reasoning, t],
   )
-  const busy = state.status === 'selecting'
+  const busy = state.status === 'selecting' || state.pending != null
 
   const reload = () => {
     lastActionRef.current = 'load'
@@ -206,15 +209,50 @@ export function CollapsibleModelSelect({
     close()
   }
 
-  const settleSelection = (accepted: boolean) => {
-    if (accepted) {
+  const latestDirectoryError = (): string | undefined => {
+    try {
+      const message = directory.getSnapshot().error
+      return typeof message === 'string' && message.trim() ? message : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  const showSelectionError = (reason: unknown) => {
+    const message =
+      reason instanceof Error && reason.message.trim()
+        ? reason.message
+        : typeof reason === 'string' && reason.trim()
+          ? reason
+          : (latestDirectoryError() ?? 'Model selection did not complete')
+    toastSeq.current += 1
+    setToast({ seq: toastSeq.current, text: t('error.action', { message }) })
+  }
+
+  const settleSelection = (result: unknown) => {
+    if (result === true || (typeof result === 'object' && result !== null && 'ok' in result && result.ok === true)) {
       close(true)
       return
     }
-    const message = directory.getSnapshot().error
-    if (message === null) return
-    toastSeq.current += 1
-    setToast({ seq: toastSeq.current, text: t('error.action', { message }) })
+    if (typeof result === 'object' && result !== null && 'ok' in result && result.ok === false &&
+      'error' in result && typeof result.error === 'object' && result.error !== null) {
+      const { code, message } = result.error as { code?: unknown; message?: unknown }
+      if (typeof code === 'string' && typeof message === 'string') {
+        showSelectionError(`${code}: ${message}`)
+        return
+      }
+    }
+    showSelectionError(undefined)
+  }
+
+  const submitSelection = (selection: ModelSelection) => {
+    lastActionRef.current = 'select'
+    // Starting inside the chain also catches a synchronous throw from a future
+    // adapter and keeps a rejected RPC from becoming an unhandled rejection.
+    void Promise.resolve()
+      .then(() => select(selection))
+      .then(settleSelection)
+      .catch(showSelectionError)
   }
 
   const choose = (selection: ModelSelection) => {
@@ -225,8 +263,7 @@ export function CollapsibleModelSelect({
       close(true)
       return
     }
-    lastActionRef.current = 'select'
-    void select(selection).then(settleSelection)
+    submitSelection(selection)
   }
 
   const chooseEffort = (effort: string | undefined) => {
@@ -235,12 +272,11 @@ export function CollapsibleModelSelect({
       close(true)
       return
     }
-    lastActionRef.current = 'select'
-    void select({
+    submitSelection({
       provider: state.current.provider,
       model: state.current.model,
       ...(effort === undefined ? {} : { reasoningEffort: effort }),
-    }).then(settleSelection)
+    })
   }
 
   const enterModelPane = () => {
@@ -260,10 +296,14 @@ export function CollapsibleModelSelect({
     setExpanded((previous) => toggled(previous, groupId, preference.providerDisclosure))
   }
 
-  const modelLabel = currentChoice?.model.name ?? t('trigger.fallback')
+  const modelLabel =
+    currentChoice?.model.name ??
+    (state.current === null
+      ? t('trigger.fallback')
+      : `${state.current.provider}/${state.current.model}`)
   const triggerLabel = effortLabel === undefined ? modelLabel : `${modelLabel} · ${effortLabel}`
   const triggerAria =
-    currentChoice === undefined
+    state.current === null
       ? t('trigger.selectAria')
       : effortLabel === undefined
         ? t('trigger.aria', { model: modelLabel })
@@ -301,7 +341,7 @@ export function CollapsibleModelSelect({
         {effortLabel === undefined ? null : (
           <span className={styles.triggerEffort}>{effortLabel}</span>
         )}
-        <IconChevronDownOutline14
+        <IconChevronDownOutlineRegular
           className={clsx(styles.chevron, open && styles.chevronOpen)}
         />
       </button>
@@ -320,13 +360,13 @@ export function CollapsibleModelSelect({
               <button type="button" role="menuitem" className={styles.cell} onClick={enterModelPane}>
                 <span className={styles.cellLabel}>{t('menu.model')}</span>
                 <span className={styles.cellValue}>{modelLabel}</span>
-                <IconChevronRightOutline14 className={styles.cellChevron} />
+                <IconChevronRightOutlineRegular className={styles.cellChevron} />
               </button>
               {reasoning === undefined ? null : (
                 <button type="button" role="menuitem" className={styles.cell} onClick={enterEffortPane}>
                   <span className={styles.cellLabel}>{t('menu.effort')}</span>
                   <span className={styles.cellValue}>{effortLabel}</span>
-                  <IconChevronRightOutline14 className={styles.cellChevron} />
+                  <IconChevronRightOutlineRegular className={styles.cellChevron} />
                 </button>
               )}
             </>
@@ -377,7 +417,7 @@ export function CollapsibleModelSelect({
                       >
                         <span className={styles.groupTitle}>{group.name}</span>
                         <span className={styles.groupCount}>{group.models.length}</span>
-                        <IconChevronDownOutline14
+                        <IconChevronDownOutlineRegular
                           className={clsx(styles.chevron, groupOpen && styles.chevronOpen)}
                         />
                       </button>
@@ -424,7 +464,7 @@ export function CollapsibleModelSelect({
                                   )}
                                 </span>
                                 <span className={styles.check}>
-                                  {selected ? <IconCheckOutline16 /> : null}
+                                  {selected ? <IconCheckOutlineRegular /> : null}
                                 </span>
                               </button>
                             )
@@ -471,7 +511,7 @@ export function CollapsibleModelSelect({
                       )}
                     </span>
                     <span className={styles.check}>
-                      {effectiveEffort === level.effort ? <IconCheckOutline16 /> : null}
+                      {effectiveEffort === level.effort ? <IconCheckOutlineRegular /> : null}
                     </span>
                   </button>
                 ))
@@ -485,7 +525,7 @@ export function CollapsibleModelSelect({
         <Toast
           key={toast.seq}
           text={toast.text}
-          icon={<IconWarningOutline16 />}
+          icon={<IconWarningOutlineRegular />}
           anchor={rootRef.current?.closest<HTMLElement>('[data-composer-card]') ?? null}
           onDone={() => setToast(null)}
         />
